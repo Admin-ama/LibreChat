@@ -1,20 +1,49 @@
-import React, { useState } from 'react';
-import { Button } from '@librechat/client';
-import { Download, CircleCheckBig } from 'lucide-react';
-import type { Artifact } from '~/common';
+import React, { useId, useState } from 'react';
+import * as Ariakit from '@ariakit/react';
+import { DropdownPopup, Spinner, useToastContext } from '@librechat/client';
+import {
+  Download,
+  CircleCheckBig,
+  FileCode,
+  FileImage,
+  FileText,
+  Presentation,
+} from 'lucide-react';
+import type { SandpackPreviewRef } from '@codesandbox/sandpack-react/unstyled';
+import type { ArtifactExportFormat } from '~/utils/artifactExport';
+import type { Artifact, MenuItemProps } from '~/common';
 import {
   useAttachmentLink,
   isLocallyStoredSource,
 } from '~/components/Chat/Messages/Content/Parts/LogLink';
 import useArtifactProps from '~/hooks/Artifacts/useArtifactProps';
+import { exportArtifact, exportFilename, waitForExporter } from '~/utils/artifactExport';
 import { isPreviewOnlyArtifact } from '~/utils/artifacts';
+import { triggerDownload } from '~/utils/downloadFile';
 import { useCodeState } from '~/Providers/EditorContext';
 import { useLocalize } from '~/hooks';
 
-const DownloadArtifact = ({ artifact }: { artifact: Artifact }) => {
+type DownloadArtifactProps = {
+  artifact: Artifact;
+  previewRef?: React.MutableRefObject<SandpackPreviewRef | undefined>;
+  /** Switches the panel to the preview tab so the sandbox iframe is mounted. */
+  onShowPreview?: () => void;
+  canExportVisual?: boolean;
+};
+
+const DownloadArtifact = ({
+  artifact,
+  previewRef,
+  onShowPreview,
+  canExportVisual = false,
+}: DownloadArtifactProps) => {
   const localize = useLocalize();
+  const menuId = useId();
+  const { showToast } = useToastContext();
   const { currentCode } = useCodeState();
+  const [isOpen, setIsOpen] = useState(false);
   const [isDownloaded, setIsDownloaded] = useState(false);
+  const [exporting, setExporting] = useState<ArtifactExportFormat | null>(null);
   const { fileKey: fileName } = useArtifactProps({ artifact });
 
   /* Office artifacts (pptx/xlsx/docx) render a server-generated HTML
@@ -68,13 +97,13 @@ const DownloadArtifact = ({ artifact }: { artifact: Artifact }) => {
     markDownloaded();
   };
 
-  const handleDownload = async (event: React.MouseEvent<HTMLButtonElement>) => {
+  const handleDownload = async (event: React.MouseEvent<HTMLButtonElement | HTMLDivElement>) => {
     try {
       if (downloadOriginalFile) {
         // Only flag success when a file was actually delivered; the
         // attachment helper swallows fetch errors (e.g. an expired
         // code-output URL or a 404 share download) and resolves either way.
-        const downloaded = await downloadAttachment(event);
+        const downloaded = await downloadAttachment(event as React.MouseEvent<HTMLButtonElement>);
         if (downloaded) {
           markDownloaded();
         }
@@ -86,20 +115,86 @@ const DownloadArtifact = ({ artifact }: { artifact: Artifact }) => {
     }
   };
 
+  const getIframe = () => previewRef?.current?.getClient()?.iframe ?? null;
+
+  const handleExport = async (format: ArtifactExportFormat) => {
+    if (exporting) {
+      return;
+    }
+    setExporting(format);
+    try {
+      onShowPreview?.();
+      const iframe = await waitForExporter(getIframe);
+      const blob = await exportArtifact(iframe, format);
+      triggerDownload(
+        URL.createObjectURL(blob),
+        exportFilename(artifact.title ?? fileName, format),
+      );
+      markDownloaded();
+    } catch (error) {
+      console.error('Artifact export failed:', error);
+      showToast({ status: 'error', message: localize('com_ui_artifact_export_error') });
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const iconClass = 'icon-md mr-2 text-text-secondary';
+  const items: MenuItemProps[] = [
+    {
+      label: localize('com_ui_artifact_export_source'),
+      onClick: handleDownload,
+      icon: <FileCode className={iconClass} aria-hidden="true" />,
+    },
+    {
+      label: localize('com_ui_artifact_export_png'),
+      onClick: () => handleExport('png'),
+      icon: <FileImage className={iconClass} aria-hidden="true" />,
+      show: canExportVisual,
+      disabled: exporting != null,
+    },
+    {
+      label: localize('com_ui_artifact_export_pdf'),
+      onClick: () => handleExport('pdf'),
+      icon: <FileText className={iconClass} aria-hidden="true" />,
+      show: canExportVisual,
+      disabled: exporting != null,
+    },
+    {
+      label: localize('com_ui_artifact_export_pptx'),
+      onClick: () => handleExport('pptx'),
+      icon: <Presentation className={iconClass} aria-hidden="true" />,
+      show: canExportVisual,
+      disabled: exporting != null,
+    },
+  ];
+
+  let icon = <Download size={16} aria-hidden="true" />;
+  if (exporting) {
+    icon = <Spinner size={16} />;
+  } else if (isDownloaded) {
+    icon = <CircleCheckBig size={16} aria-hidden="true" />;
+  }
+
   return (
-    <Button
-      size="icon"
-      variant="ghost"
-      className="h-9 w-9"
-      onClick={handleDownload}
-      aria-label={localize('com_ui_download_artifact')}
-    >
-      {isDownloaded ? (
-        <CircleCheckBig size={16} aria-hidden="true" />
-      ) : (
-        <Download size={16} aria-hidden="true" />
-      )}
-    </Button>
+    <DropdownPopup
+      portal={true}
+      menuId={menuId}
+      focusLoop={true}
+      unmountOnHide={true}
+      isOpen={isOpen}
+      setIsOpen={setIsOpen}
+      trigger={
+        <Ariakit.MenuButton
+          aria-label={localize('com_ui_download_artifact')}
+          aria-busy={exporting != null}
+          className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-text-primary transition-colors hover:bg-surface-hover disabled:pointer-events-none disabled:opacity-50"
+        >
+          {icon}
+        </Ariakit.MenuButton>
+      }
+      items={items}
+    />
   );
 };
 

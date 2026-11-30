@@ -123,6 +123,8 @@ export default function Artifacts() {
     }
   }, [constrainedTab, activeTab, setActiveTab]);
 
+  const showPreviewTab = useCallback(() => setActiveTab('preview'), [setActiveTab]);
+
   const handleCopyArtifact = useCallback(() => {
     const content = currentArtifact?.content ?? '';
     if (!content) {
@@ -329,7 +331,12 @@ export default function Artifacts() {
                 />
               )}
               <CopyButton isCopied={isCopied} iconOnly onClick={handleCopyArtifact} />
-              <DownloadArtifact artifact={currentArtifact} />
+              <DownloadArtifact
+                artifact={currentArtifact}
+                previewRef={previewRef}
+                canExportVisual={!isCodeOnly}
+                onShowPreview={showPreviewTab}
+              />
               <Button
                 size="icon"
                 variant="ghost"

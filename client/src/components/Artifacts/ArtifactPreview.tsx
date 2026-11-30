@@ -8,6 +8,7 @@ import type {
 import type { SandpackStartupConfig } from '~/utils/artifacts';
 import type { ArtifactFiles } from '~/common';
 import { getSharedFiles, buildSandpackOptions } from '~/utils/artifacts';
+import { injectArtifactExporter } from '~/utils/artifactExport';
 
 export const ArtifactPreview = memo(function ({
   files,
@@ -51,17 +52,21 @@ export const ArtifactPreview = memo(function ({
     [startupConfig, template],
   );
 
+  const sandboxFiles = useMemo(
+    () =>
+      injectArtifactExporter(
+        { ...artifactFiles, ...sharedFiles },
+        template,
+      ) as SandpackProviderProps['files'],
+    [artifactFiles, sharedFiles, template],
+  );
+
   if (Object.keys(artifactFiles).length === 0) {
     return null;
   }
 
   return (
-    <SandpackProvider
-      files={{ ...artifactFiles, ...sharedFiles }}
-      options={options}
-      {...sharedProps}
-      template={template}
-    >
+    <SandpackProvider files={sandboxFiles} options={options} {...sharedProps} template={template}>
       <SandpackPreview
         showOpenInCodeSandbox={false}
         showRefreshButton={false}
